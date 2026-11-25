@@ -456,6 +456,21 @@ html, body {
 }
 .form-feedback.error { color: var(--red); }
 
+/* Asterisco: importo al netto della commissione Satispay */
+.fee-star {
+  color: var(--accent);
+  font-weight: 600;
+  margin-left: 2px;
+  cursor: help;
+}
+.fee-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+.fee-hint strong { color: var(--text); font-weight: 600; }
+.fee-hint .fee-star { margin-left: 0; margin-right: 2px; }
+
 /* ─── FILTERS BAR ────────────────────────────────────── */
 .filters-bar {
   display: flex;

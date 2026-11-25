@@ -221,7 +221,7 @@ function parseSortValue(text) {
   const raw = text.replace(/[↕↑↓]/g, '').trim();
   if (!raw || raw === '—') return { num: null, str: '' };
 
-  const cleaned = raw.replace(/[€\s]/g, ''); // via simbolo valuta e spazi (i punti restano: possono essere separatori migliaia)
+  const cleaned = raw.replace(/[€\s*]/g, ''); // via simbolo valuta, spazi e asterisco Satispay (i punti restano: possono essere separatori migliaia)
   if (/^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/.test(cleaned)) {
     const num = parseFloat(cleaned.replace(/\./g, '').replace(',', '.'));
     if (!isNaN(num)) return { num, str: raw.toLowerCase() };
@@ -452,6 +452,8 @@ async function loadSpese() {
     tipo: r.tipo || '',
     pagamento: r.pagamento || '',
     personale: r.personale || '',
+    // importo lordo prima della commissione Satispay (solo se è stata applicata)
+    lordo: r.lordo != null && r.lordo !== '' ? parseNum(r.lordo) : null,
   })).filter(r => r.costo !== 0 || r.descrizione);
 }
 
@@ -915,6 +917,36 @@ function renderChartDash() {
 // ── INSERIMENTO SPESA ─────────────────────────────────────
 const PAG_OPTIONS = ['Contanti','Bonifico','Carta','PayPal','Satispay','Altro'];
 
+// Satispay trattiene l'1% sulle entrate: si salva il netto in "costo"
+// e si conserva l'importo incassato in "lordo" (che fa comparire l'asterisco)
+const SATISPAY_FEE = 0.01;
+const isSatispayEntrata = (tipo, pag) => tipo === 'Entrate' && pag === 'Satispay';
+const nettoSatispay = (lordo) => Math.round(lordo * (1 - SATISPAY_FEE) * 100) / 100;
+const SATISPAY_STAR_TITLE = 'Netto commissione Satispay (−1%)';
+
+// Testo dell'avviso sotto il campo importo (form e modale)
+function satispayHintHtml(importo) {
+  const n = parseFloat(importo);
+  const netto = Number.isFinite(n) && n > 0 ? ` verrà salvato <strong>${fmt(nettoSatispay(n))}</strong>` : ' verrà salvato l\'importo';
+  return `<span class="fee-star">*</span> Satispay:${netto} (−1% di commissione)`;
+}
+
+function updateFSatispayHint() {
+  const el = $('fSatispayHint');
+  if (!el) return;
+  const show = isSatispayEntrata(currentType, currentPag);
+  el.style.display = show ? '' : 'none';
+  if (show) el.innerHTML = satispayHintHtml($('fCosto').value);
+}
+
+function updateMSatispayHint() {
+  const el = $('mSatispayHint');
+  if (!el) return;
+  const show = isSatispayEntrata($('mTipo').value, $('mPagamento').value);
+  el.style.display = show ? '' : 'none';
+  if (show) el.innerHTML = satispayHintHtml($('mCosto').value);
+}
+
 function initInserimento() {
   $('fData').value = dateToYmd(new Date());
 
@@ -925,11 +957,13 @@ function initInserimento() {
       currentType = btn.dataset.type;
       currentCat  = '';
       renderCatGrid();
+      updateFSatispayHint();
     });
   });
 
   renderCatGrid();
   renderPagGrid();
+  $('fCosto').addEventListener('input', updateFSatispayHint);
   $('btnReset').addEventListener('click', resetForm);
   $('btnSubmit').addEventListener('click', submitSpesa);
 
@@ -1005,8 +1039,10 @@ function renderPagGrid() {
       currentPag = chip.dataset.pag;
       grid.querySelectorAll('.cat-chip').forEach(c => c.classList.remove('active'));
       chip.classList.add('active');
+      updateFSatispayHint();
     });
   });
+  updateFSatispayHint();
 }
 
 function resetForm() {
@@ -1025,8 +1061,11 @@ function resetForm() {
 
 async function submitSpesa() {
   const data       = $('fData').value;
-  const costo      = parseFloat($('fCosto').value);
+  const importo    = parseFloat($('fCosto').value);
   const descrizione= $('fDescrizione').value.trim();
+  // entrata Satispay: si salva il netto (−1%), il lordo resta per l'asterisco
+  const satispay   = isSatispayEntrata(currentType, currentPag);
+  const costo      = satispay && importo > 0 ? nettoSatispay(importo) : importo;
 
   if (!data)        return showFeedback('Inserisci la data.', true);
   if (!costo || costo <= 0) return showFeedback('Inserisci un importo valido.', true);
@@ -1044,11 +1083,12 @@ async function submitSpesa() {
   try {
     const docData = { data, costo, descrizione, categoria: currentCat, tipo: currentType, pagamento: currentPag };
     if (personale) docData.personale = personale;
+    if (satispay) docData.lordo = importo;
     const id = await fsAdd(COLL_SPESE, docData);
-    speseData.push({ _id: id, ...docData, data: ymdToDate(data) });
+    speseData.push({ _id: id, lordo: null, ...docData, data: ymdToDate(data) });
 
     // aggiorna il tesseramento dell'allievo selezionato
-    let extra = '';
+    let extra = satispay ? ` Satispay: salvati ${fmt(costo)}* (−1% su ${fmt(importo)}).` : '';
     if (tessAllievo) {
       const a = allieviData.find(x => x.nomeCompleto === tessAllievo);
       if (a) {
@@ -1056,9 +1096,9 @@ async function submitSpesa() {
           await fsUpdate(COLL_ALLIEVI, a._id, { tesseramento: 'Sì', tesseramentoScad: tessScad });
           a.tesseramento = 'Sì';
           a.tesseramentoScad = tessScad;
-          extra = ` Tesseramento di ${tessAllievo}: Sì${tessScad ? ` fino al ${fmtDate(tessScad)}` : ''}.`;
+          extra += ` Tesseramento di ${tessAllievo}: Sì${tessScad ? ` fino al ${fmtDate(tessScad)}` : ''}.`;
         } catch (e) {
-          extra = ` (aggiornamento tesseramento di ${tessAllievo} fallito)`;
+          extra += ` (aggiornamento tesseramento di ${tessAllievo} fallito)`;
         }
       }
     }
@@ -1312,7 +1352,8 @@ function applyFilters() {
   $('elencoCount').textContent = `${filtered.length} voci`;
   const totEnt = filtered.filter(r=>r.tipo==='Entrate').reduce((s,r)=>s+r.costo,0);
   const totUsc = filtered.filter(r=>r.tipo==='Uscite').reduce((s,r)=>s+r.costo,0);
-  $('elencoTotals').textContent = `Entrate ${fmt(totEnt)} · Uscite ${fmt(totUsc)}`;
+  $('elencoTotals').textContent = `Entrate ${fmt(totEnt)} · Uscite ${fmt(totUsc)}`
+    + (filtered.some(r => r.lordo != null) ? ' · * netto Satispay (−1%)' : '');
 
   const tbody = $('speseBody');
   const empty = $('tableEmpty');
@@ -1327,7 +1368,7 @@ function applyFilters() {
       <td>${escHtml(r.descrizione)}</td>
       <td><span class="badge badge-gray">${escHtml(r.categoria)}</span></td>
       <td><span class="badge ${r.tipo==='Entrate'?'badge-green':'badge-red'}">${r.tipo}</span></td>
-      <td style="text-align:right;font-variant-numeric:tabular-nums;">${fmt(r.costo)}</td>
+      <td style="text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;"${r.lordo != null ? ` title="${SATISPAY_STAR_TITLE} · incassati ${fmt(r.lordo)}"` : ''}>${fmt(r.costo)}${r.lordo != null ? '<span class="fee-star">*</span>' : ''}</td>
       <td style="color:var(--text-muted)">${escHtml(r.pagamento)}</td>
     </tr>
   `).join('');
@@ -1389,12 +1430,14 @@ function openEdit(id) {
   if (!r) return;
   editRowIndex = id;
   $('mData').value        = r.data ? dateToYmd(r.data) : '';
-  $('mCosto').value       = r.costo;
+  // entrata Satispay già ridotta: si modifica l'importo incassato (lordo)
+  $('mCosto').value       = r.lordo != null ? r.lordo : r.costo;
   $('mDescrizione').value = r.descrizione;
   $('mCategoria').value   = r.categoria;
   $('mTipo').value        = r.tipo;
   $('mPagamento').value   = r.pagamento;
   updateMPersonaleGroup(r.personale);
+  updateMSatispayHint();
   $('modalOverlay').style.display = 'flex';
 }
 
@@ -1418,18 +1461,22 @@ async function saveEdit() {
   const personale = categoria === 'Contributo team' ? $('mPersonale').value : '';
   if (categoria === 'Contributo team' && !personale) return appAlert('Seleziona il personale.');
   const data  = $('mData').value;
-  const costo = parseFloat($('mCosto').value);
+  const importo = parseFloat($('mCosto').value);
   if (!data) return appAlert('Inserisci la data.');
-  if (!Number.isFinite(costo) || costo <= 0) return appAlert('Inserisci un importo valido.');
+  if (!Number.isFinite(importo) || importo <= 0) return appAlert('Inserisci un importo valido.');
 
+  const tipo      = $('mTipo').value;
+  const pagamento = $('mPagamento').value;
+  const satispay  = isSatispayEntrata(tipo, pagamento);
   const upd = {
     data,
-    costo,
+    costo:       satispay ? nettoSatispay(importo) : importo,
     descrizione: $('mDescrizione').value,
     categoria,
-    tipo:        $('mTipo').value,
-    pagamento:   $('mPagamento').value,
+    tipo,
+    pagamento,
     personale,
+    lordo:       satispay ? importo : null,
   };
   try {
     await fsUpdate(COLL_SPESE, editRowIndex, upd);
@@ -5356,6 +5403,9 @@ async function init() {
   $('modalCancel').addEventListener('click', closeModal);
   $('modalSave').addEventListener('click', saveEdit);
   $('mCategoria').addEventListener('input', () => updateMPersonaleGroup($('mPersonale').value));
+  $('mCosto').addEventListener('input', updateMSatispayHint);
+  $('mTipo').addEventListener('change', updateMSatispayHint);
+  $('mPagamento').addEventListener('change', updateMSatispayHint);
 
   // Modal allievo
   $('btnNuovoAllievo').addEventListener('click', openNewAllievo);
