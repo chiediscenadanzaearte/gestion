@@ -531,7 +531,7 @@ html, body {
    diventerebbero troppo strette (badge/date che si accavallano sulla colonna
    affianco) — meglio uno scroll orizzontale (già gestito da .table-wrap) che
    colonne illeggibili quando la finestra si restringe */
-.data-table[data-mobile-cols="iscrizioniTable"]   { min-width: 940px; }
+.data-table[data-mobile-cols="iscrizioniTable"]   { min-width: 1060px; }
 .data-table[data-mobile-cols="allieviTable"]      { min-width: 820px; }
 .data-table[data-mobile-cols="corsiTable"]        { min-width: 600px; }
 .data-table[data-mobile-cols="abbonamentiTable"]  { min-width: 680px; }

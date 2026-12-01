@@ -125,12 +125,12 @@ const appConfirm = (msg) => openDialog(msg, true);
 const MOBILE_COLS = {
   speseTable:      { keep: [1, 2, 5] },   // Data, Descrizione, Importo
   allieviTable:    { keep: [1, 2] },      // Nome, Tipo
-  iscrizioniTable: { keep: [1, 5, 8] },   // Allievo, Corso, Costo
+  iscrizioniTable: { keep: [1, 6, 9] },   // Allievo, Corso, Costo
   corsiTable:      { keep: [1, 3] },      // Nome, Tipo di abbonamento
   abbonamentiTable:{ keep: [2, 5] },      // Nome, Lezione singola (col. 1 = maniglia trascinamento)
   repPresTable:    { keep: [1, 2, 3] },   // Data, Corso, Presenti
   repIscTable:     { keep: [1, 2, 10] },  // Allievo, Corso, Rimanenti
-  riepIscTable:    { keep: [3, 6, 9] },   // Corso, Costo, Rimaste
+  riepIscTable:    { keep: [4, 7, 10] },  // Corso, Costo, Rimaste
   riepStoricoTable:{ keep: [1, 2] },      // Data, Corso (Note col tap)
   presTabellaTable:{ keep: [1, 3, 4] },   // Data, Corso, Presenti
 };
@@ -2880,11 +2880,11 @@ function applyIscrizioniFilters() {
 }
 
 const ISCRIZIONI_THEAD = `<colgroup>
-  <col style="width:16%"><col style="width:9%"><col style="width:10%"><col style="width:11%">
-  <col style="width:14%"><col style="width:10%"><col style="width:7%"><col style="width:9%">
-  <col style="width:auto">
+  <col style="width:15%"><col style="width:8%"><col style="width:9%"><col style="width:9%">
+  <col style="width:10%"><col style="width:13%"><col style="width:9%"><col style="width:7%">
+  <col style="width:8%"><col style="width:auto">
 </colgroup><thead><tr>
-  <th>Allievo</th><th>A.S.</th><th>Data</th><th>Tipo</th><th>Corsi</th>
+  <th>Allievo</th><th>A.S.</th><th>Data</th><th>Scadenza</th><th>Tipo</th><th>Corsi</th>
   <th>Data pag.</th><th>Pagato</th><th style="text-align:right">Costo</th><th>Note</th>
 </tr></thead>`;
 
@@ -2912,12 +2912,14 @@ function iscrizioneRowHtml(r) {
     ? '<span style="color:var(--text-dim)">—</span>'
     : `<span class="badge ${pag?'badge-green':'badge-red'}">${pag?'Sì':'No'}</span>`;
   const costoCell = isProva ? '<span style="color:var(--text-dim)">—</span>' : (r.costo?fmt(r.costo):'—');
+  const scadenza = calcolaScadenzaIscrizioneSalvata(r);
   return `<tr data-bulk-id="${r._id}">
       <td style="font-weight:500;cursor:pointer;" onclick="apriRiepilogoAllievo(${jsArg(r.allievo)})" title="Apri riepilogo">
         <span style="color:var(--accent);text-decoration:underline;text-underline-offset:3px;">${escHtml(r.allievo)}</span>
       </td>
       <td><span class="badge badge-gold">${escHtml(r.as)}</span></td>
       <td>${fmtDate(r.data)}</td>
+      <td>${scadenza ? fmtDate(scadenza) : '<span style="color:var(--text-dim)">—</span>'}</td>
       <td><span style="${tStyle}">${escHtml(r.tipo)}</span></td>
       <td>${corsiDisplayHtml(r.corsi, r.abbonamento)}</td>
       <td>${isProva ? '<span style="color:var(--text-dim)">—</span>' : fmtDate(r.dataPag)}</td>
@@ -4389,7 +4391,7 @@ function renderRiepilogoAllievo(nomeCompleto) {
         <table class="data-table" id="riepIscTable" data-mobile-cols="riepIscTable">
           <thead style="position:sticky;top:0;z-index:2;background:var(--surface);">
             <tr>
-              <th>A.S.</th><th>Data</th><th>Corso</th><th>Tipo</th>
+              <th>A.S.</th><th>Data</th><th>Scadenza</th><th>Corso</th><th>Tipo</th>
               <th>Pagato</th><th style="text-align:right">Costo</th>
               <th style="text-align:center">Tot.</th>
               <th>Progresso</th>
@@ -4403,9 +4405,11 @@ function renderRiepilogoAllievo(nomeCompleto) {
               const rimColor = r.rimanenti === 0 ? 'color:var(--text-dim)' : r.rimanenti <= 2 ? 'color:orange' : 'color:var(--text)';
               const isProva  = r.tipo === 'Prova';
               const pagatoOk = isPagato(r.pagato);
+              const scadenza = calcolaScadenzaIscrizioneSalvata(r);
               return `<tr>
                 <td style="color:var(--text-muted)">${escHtml(r.as)}</td>
                 <td style="color:var(--text-muted)">${fmtDate(r.data)}</td>
+                <td style="color:var(--text-muted);white-space:nowrap;">${scadenza ? fmtDate(scadenza) : r.isScadenza ? 'Non impostata' : '<span style="color:var(--text-dim)">—</span>'}</td>
                 <td style="font-weight:500">${corsiDisplayHtml(r.corsi, r.abbonamento)}</td>
                 <td><span style="background:var(--accent-dim);border:1px solid rgba(201,169,110,0.2);color:var(--accent);padding:2px 8px;border-radius:99px;font-size:11px;">${escHtml(r.tipo)}</span></td>
                 <td>${isProva ? '<span style="color:var(--text-dim)">—</span>' : `
@@ -4415,7 +4419,7 @@ function renderRiepilogoAllievo(nomeCompleto) {
                 <td style="text-align:right;font-weight:600;color:${isProva ? 'var(--text-dim)' : pagatoOk ? 'var(--green)' : 'var(--red)'};font-variant-numeric:tabular-nums;">${isProva ? '—' : fmt(r.costo)}</td>
                 ${r.isScadenza ? `
                 <td style="text-align:center;color:var(--text-dim)">—</td>
-                <td style="color:var(--text-muted);font-size:12px;">${r.scadenza ? `Scade il ${fmtDate(r.scadenza)}` : 'Scadenza non impostata'}</td>
+                <td style="color:var(--text-dim)">—</td>
                 <td style="text-align:center;">
                   <span style="font-size:13px;font-weight:700;${r.giorniRimanenti===null?'color:var(--text-dim)':r.giorniRimanenti<0?'color:var(--red)':r.giorniRimanenti<=15?'color:orange':'color:var(--text)'}">
                     ${r.giorniRimanenti===null ? '—' : r.giorniRimanenti < 0 ? 'Scaduto' : `${r.giorniRimanenti} gg`}
@@ -4758,11 +4762,11 @@ function getReportIscFiltered() {
   }).sort((x,y) => y.data.localeCompare(x.data));
 }
 
-// Scadenza da mostrare nel report: per gli abbonamenti "a scadenza" è quella
-// già salvata sull'iscrizione; per i pacchetti (x4/x8/x12) si calcola da data
+// Scadenza da mostrare in tabella iscrizioni, riepilogo allievo e report:
+// per gli abbonamenti "a scadenza" è quella già salvata sull'iscrizione; per i pacchetti (x4/x8/x12) si calcola da data
 // di acquisto + giorni di validità configurati sull'abbonamento (se previsti);
 // la prova non scade mai.
-function calcolaScadenzaReportIscrizione(isc) {
+function calcolaScadenzaIscrizioneSalvata(isc) {
   if (isc.tipo === 'Prova') return '';
   if (SCAD_TIPI_SET.has(isc.tipo)) return isc.scadenza || '';
   const scadKeys = { x4: 'x4Scad', x8: 'x8Scad', x12: 'x12Scad' };
@@ -4785,7 +4789,7 @@ function reportIscRighe(filtered) {
     const conLezioni = totLezioni > 0;
     const fatte = conLezioni ? presenzeConsumatePerIscrizione(isc) : null;
     const rimanenti = conLezioni ? Math.max(0, totLezioni - fatte) : null;
-    return { ...isc, scadenzaCalc: calcolaScadenzaReportIscrizione(isc), conLezioni, fatte, rimanenti };
+    return { ...isc, scadenzaCalc: calcolaScadenzaIscrizioneSalvata(isc), conLezioni, fatte, rimanenti };
   });
 }
 
